@@ -11,6 +11,7 @@ export const queryKeys = {
     list: (filters?: Record<string, unknown>) =>
       ['tasks', 'list', filters ?? {}] as const,
     detail: (id: string) => ['tasks', 'detail', id] as const,
+    ledger: (limit = 2500) => ['tasks', 'ledger', limit] as const,
   },
   notifications: {
     all: ['notifications'] as const,

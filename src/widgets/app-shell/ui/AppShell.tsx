@@ -8,6 +8,7 @@ import LogoutIcon from '@mui/icons-material/Logout';
 import MenuIcon from '@mui/icons-material/Menu';
 import NotificationsNoneIcon from '@mui/icons-material/NotificationsNone';
 import PersonOutlinedIcon from '@mui/icons-material/PersonOutlined';
+import ViewListIcon from '@mui/icons-material/ViewList';
 import {
   AppBar,
   Avatar,
@@ -51,6 +52,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Dashboard', path: '/dashboard', icon: DashboardOutlinedIcon },
   { label: 'Projects', path: '/projects', icon: FolderOutlinedIcon },
   { label: 'Tasks', path: '/tasks', icon: ChecklistIcon },
+  { label: 'Data Grid (2.5k)', path: '/data-grid', icon: ViewListIcon },
   {
     label: 'Notifications',
     path: '/notifications',
@@ -64,6 +66,7 @@ function getPageTitle(pathname: string): string {
   if (pathname.startsWith('/projects/')) return 'Project Details';
   if (pathname.startsWith('/projects')) return 'Projects';
   if (pathname.startsWith('/tasks')) return 'Tasks';
+  if (pathname.startsWith('/data-grid')) return 'Enterprise Data Grid';
   if (pathname.startsWith('/notifications')) return 'Notifications';
   if (pathname.startsWith('/profile')) return 'Profile & Settings';
   return 'Workspace';
