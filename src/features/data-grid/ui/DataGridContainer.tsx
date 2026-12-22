@@ -1,4 +1,11 @@
-import { Profiler, useLayoutEffect, useRef, useState } from 'react';
+import {
+  Profiler,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import SearchIcon from '@mui/icons-material/Search';
 import SpeedIcon from '@mui/icons-material/Speed';
 import {
@@ -16,31 +23,33 @@ import {
   Skeleton,
   Stack,
   Switch,
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
   TextField,
   Typography,
 } from '@mui/material';
+import { useVirtualizer } from '@tanstack/react-virtual';
 import { getApiErrorMessage } from '@/shared/api/httpClient';
-import { formatCurrency } from '@/shared/lib/formatters';
+import { useDebounce } from '@/shared/hooks/useDebounce';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import type { TaskPriority, TaskStatus } from '@/shared/ui/StatusChips';
-import { processLedgerDataset } from '../model/ledgerCalculations';
+import {
+  computeRecordMetrics,
+  filterSortAndAggregate,
+} from '../model/ledgerCalculations';
 import { perfTracker } from '../model/perfTracker';
 import type { SortDirection, SortField } from '../model/types';
 import { useLedgerDatasetQuery } from '../model/useLedgerDataset';
-import { DataGridRow } from './DataGridRow';
+import { DataGridRow, GRID_COLUMNS } from './DataGridRow';
+import { DataGridSummaryBar } from './DataGridSummaryBar';
+
+const ROW_HEIGHT = 58;
 
 /**
- * INITIAL (UNOPTIMIZED) DATA GRID CONTAINER:
- * Intentionally exhibits Assignment 2 performance bottlenecks:
- * 1. No virtualization — mounts all 2,500 table rows into the DOM simultaneously.
- * 2. No useMemo — recalculates filtering, sorting, and risk analytics on every render.
- * 3. No React.memo / useCallback — every row re-renders on unrelated state updates.
+ * OPTIMIZED DATA GRID CONTAINER:
+ * Applies Assignment 2 Tasks 2 & 3 optimizations:
+ * 1. List virtualization (@tanstack/react-virtual) — mounts ~18 visible rows instead of 2,500.
+ * 2. Two-stage useMemo — precomputes record metrics once and memoizes filtering/sorting/KPIs.
+ * 3. React.memo + useCallback — zero wasted row/KPI re-renders on unrelated state updates.
+ * 4. Debounced search input (useDebounce).
  */
 export function DataGridContainer() {
   const ledgerQuery = useLedgerDatasetQuery(2500);
@@ -55,7 +64,9 @@ export function DataGridContainer() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [notesCounter, setNotesCounter] = useState(0);
 
-  // Direct DOM refs for React <Profiler> telemetry so logging never triggers extra re-renders
+  const debouncedSearch = useDebounce(search, 200);
+
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const telemetryRef = useRef({
     commits: 0,
     lastDurationMs: 0,
@@ -65,36 +76,69 @@ export function DataGridContainer() {
   });
   const telemetryBannerRef = useRef<HTMLDivElement | null>(null);
 
-  const records = ledgerQuery.data?.items ?? [];
+  const records = ledgerQuery.data?.items;
 
   perfTracker.markRenderStart();
 
-  // Unoptimized: full dataset scan + expensive math + sorting executed on EVERY render
-  const { rows, summary } = processLedgerDataset(records, {
-    search,
-    status: statusFilter,
-    priority: priorityFilter,
-    projectCode: projectFilter,
-    sortField,
-    sortDirection,
-  });
+  // Stage 1 memoization: expensive per-record risk & efficiency scoring runs ONLY when data changes
+  const enrichedRecords = useMemo(
+    () => (records ? records.map(computeRecordMetrics) : []),
+    [records],
+  );
 
-  // Unoptimized: project options recomputed without memoization
-  const projectCodes = Array.from(
-    new Set(records.map((r) => r.project.code)),
-  ).sort();
+  // Stage 2 memoization: filtering, sorting, and KPI aggregation run ONLY when filter/sort deps change
+  const { rows, summary } = useMemo(
+    () =>
+      filterSortAndAggregate(enrichedRecords, {
+        search: debouncedSearch,
+        status: statusFilter,
+        priority: priorityFilter,
+        projectCode: projectFilter,
+        sortField,
+        sortDirection,
+      }),
+    [
+      enrichedRecords,
+      debouncedSearch,
+      statusFilter,
+      priorityFilter,
+      projectFilter,
+      sortField,
+      sortDirection,
+    ],
+  );
 
-  // Unoptimized: unstable callback recreated on every render
-  const handleToggleSelect = (id: string) => {
+  const projectCodes = useMemo(
+    () =>
+      Array.from(
+        new Set(enrichedRecords.map((record) => record.project.code)),
+      ).sort(),
+    [enrichedRecords],
+  );
+
+  // Stable callback reference prevents React.memo invalidation on DataGridRow
+  const handleToggleSelect = useCallback((id: string) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
-  };
+  }, []);
 
-  const hasRecords = records.length > 0;
+  const handleClearSelection = useCallback(() => {
+    setSelectedIds(new Set());
+  }, []);
+
+  const rowVirtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scrollContainerRef.current,
+    estimateSize: () => ROW_HEIGHT,
+    overscan: 6,
+  });
+
+  const virtualItems = rowVirtualizer.getVirtualItems();
+  const hasRecords = enrichedRecords.length > 0;
 
   useLayoutEffect(() => {
     if (!hasRecords) return;
@@ -110,8 +154,10 @@ export function DataGridContainer() {
 
     if (telemetryBannerRef.current) {
       const domNodes = document.querySelectorAll('*').length;
-      const trCount = document.querySelectorAll('tbody tr').length;
-      telemetryBannerRef.current.textContent = `Mode: Initial (Unoptimized) | Commits: ${telemetryRef.current.commits} | Last Commit: ${telemetryRef.current.lastDurationMs} ms | Cumulative: ${telemetryRef.current.totalDurationMs} ms | Last Row Renders: ${telemetryRef.current.lastRowRenders} | Mounted Rows: ${trCount} | DOM Nodes: ${domNodes.toLocaleString()}`;
+      const mountedRows = document.querySelectorAll(
+        '[data-testid="virtual-row"]',
+      ).length;
+      telemetryBannerRef.current.textContent = `Mode: Optimized (Memo + Virtualized) | Commits: ${telemetryRef.current.commits} | Last Commit: ${telemetryRef.current.lastDurationMs} ms | Cumulative: ${telemetryRef.current.totalDurationMs} ms | Last Row Renders: ${telemetryRef.current.lastRowRenders} | Mounted Rows: ${mountedRows} | DOM Nodes: ${domNodes.toLocaleString()}`;
     }
   });
 
@@ -130,16 +176,16 @@ export function DataGridContainer() {
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 0.5 }}>
             <Typography variant="h5">Enterprise Data Grid</Typography>
             <Chip
-              label="Initial (Unoptimized)"
+              label="Optimized (Memo + Virtualized)"
               size="small"
-              color="warning"
+              color="success"
               variant="outlined"
               sx={{ fontWeight: 600 }}
             />
           </Stack>
           <Typography variant="body2" color="text.secondary">
-            Data-intensive ledger displaying {records.length.toLocaleString()} live PostgreSQL
-            records with client-side risk scoring, filtering, and sorting
+            Virtualized ledger processing {enrichedRecords.length.toLocaleString()} live
+            PostgreSQL records with memoized analytics and stable callbacks
           </Typography>
         </Box>
 
@@ -153,87 +199,32 @@ export function DataGridContainer() {
             Trigger Unrelated State ({notesCounter})
           </Button>
           {selectedIds.size > 0 ? (
-            <Button
-              variant="text"
-              size="small"
-              onClick={() => setSelectedIds(new Set())}
-            >
+            <Button variant="text" size="small" onClick={handleClearSelection}>
               Clear Selected ({selectedIds.size})
             </Button>
           ) : null}
         </Stack>
       </Stack>
 
-      {/* Live React Profiler Telemetry Bar */}
+      {/* Live Performance Telemetry Bar */}
       <Card sx={{ bgcolor: '#F8FAFC' }}>
         <CardContent sx={{ py: 1.25, px: 2, '&:last-child': { pb: 1.25 } }}>
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-            <SpeedIcon fontSize="small" color="action" />
+            <SpeedIcon fontSize="small" color="success" />
             <Typography
               ref={telemetryBannerRef}
               data-testid="perf-telemetry"
               variant="caption"
               sx={{ fontFamily: 'Consolas, monospace', color: 'text.primary' }}
             >
-              Mode: Initial (Unoptimized) | Waiting for initial render...
+              Mode: Optimized (Memo + Virtualized) | Waiting for initial render...
             </Typography>
           </Stack>
         </CardContent>
       </Card>
 
-      {/* Summary KPI Cards */}
-      <Box
-        sx={{
-          display: 'grid',
-          gap: 2,
-          gridTemplateColumns: {
-            xs: '1fr',
-            sm: 'repeat(2, 1fr)',
-            lg: 'repeat(4, 1fr)',
-          },
-        }}
-      >
-        <Card>
-          <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
-            <Typography variant="caption" color="text.secondary">
-              Matching Records
-            </Typography>
-            <Typography variant="h5">
-              {summary.filteredCount.toLocaleString()}
-            </Typography>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
-            <Typography variant="caption" color="text.secondary">
-              Aggregated Cost
-            </Typography>
-            <Typography variant="h5">
-              {formatCurrency(summary.totalCost)}
-            </Typography>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
-            <Typography variant="caption" color="text.secondary">
-              Total Logged Hours
-            </Typography>
-            <Typography variant="h5">
-              {summary.totalLoggedHours.toLocaleString()}h
-            </Typography>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
-            <Typography variant="caption" color="text.secondary">
-              High-Risk Records (Score ≥ 70)
-            </Typography>
-            <Typography variant="h5">
-              {summary.highRiskCount.toLocaleString()} (avg {summary.avgRiskScore})
-            </Typography>
-          </CardContent>
-        </Card>
-      </Box>
+      {/* Memoized Summary KPI Cards */}
+      <DataGridSummaryBar summary={summary} />
 
       {/* Filter & Sort Controls */}
       <Card>
@@ -367,7 +358,7 @@ export function DataGridContainer() {
         </CardContent>
       </Card>
 
-      {/* Unvirtualized 2,500-row Table */}
+      {/* Virtualized Data Grid */}
       {ledgerQuery.isLoading ? (
         <Skeleton variant="rounded" height={480} sx={{ borderRadius: 3 }} />
       ) : ledgerQuery.isError ? (
@@ -380,47 +371,86 @@ export function DataGridContainer() {
         />
       ) : (
         <Profiler id="DataGridTable" onRender={() => {}}>
-          <Card>
-            <TableContainer sx={{ maxHeight: 560 }}>
-              <Table stickyHeader size="small">
-                <TableHead>
-                  <TableRow
-                    sx={{
-                      '& th': {
-                        bgcolor: '#F8FAFC',
-                        fontWeight: 700,
-                        fontSize: '0.73rem',
-                        textTransform: 'uppercase',
-                        color: 'text.secondary',
-                        px: 1.5,
-                        whiteSpace: 'nowrap',
-                      },
-                    }}
-                  >
-                    <TableCell padding="checkbox" />
-                    <TableCell>Task Record</TableCell>
-                    <TableCell>Project</TableCell>
-                    <TableCell>Status</TableCell>
-                    <TableCell>Priority</TableCell>
-                    <TableCell align="right">Hours</TableCell>
-                    <TableCell align="right">Cost</TableCell>
-                    <TableCell align="right">Risk</TableCell>
-                    <TableCell align="right">Due Date</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {rows.map((record) => (
-                    <DataGridRow
-                      key={record.id}
-                      record={record}
-                      isSelected={selectedIds.has(record.id)}
-                      highlightCritical={highlightCritical}
-                      onToggleSelect={(id) => handleToggleSelect(id)}
-                    />
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
+          <Card sx={{ overflow: 'hidden' }}>
+            <Box sx={{ overflowX: 'auto' }}>
+              <Box sx={{ minWidth: 960 }}>
+                {/* Sticky Header Row */}
+                <Box
+                  role="row"
+                  sx={{
+                    display: 'grid',
+                    gridTemplateColumns: GRID_COLUMNS,
+                    alignItems: 'center',
+                    bgcolor: '#F8FAFC',
+                    borderBottom: '1px solid',
+                    borderColor: 'divider',
+                    py: 1.25,
+                    px: 0.5,
+                    '& > div': {
+                      fontWeight: 700,
+                      fontSize: '0.73rem',
+                      textTransform: 'uppercase',
+                      color: 'text.secondary',
+                      letterSpacing: '0.03em',
+                    },
+                  }}
+                >
+                  <Box />
+                  <Box>Task Record</Box>
+                  <Box>Project</Box>
+                  <Box>Status</Box>
+                  <Box>Priority</Box>
+                  <Box sx={{ textAlign: 'right', pr: 1.5 }}>Hours</Box>
+                  <Box sx={{ textAlign: 'right', pr: 1.5 }}>Cost</Box>
+                  <Box sx={{ textAlign: 'right', pr: 1 }}>Risk</Box>
+                  <Box sx={{ textAlign: 'right', pr: 1.5 }}>Due Date</Box>
+                </Box>
+
+                {/* Virtualized Scroll Viewport */}
+                <Box
+                  ref={scrollContainerRef}
+                  role="rowgroup"
+                  sx={{
+                    height: 540,
+                    overflowY: 'auto',
+                    position: 'relative',
+                  }}
+                >
+                  {rows.length === 0 ? (
+                    <Box sx={{ py: 8, textAlign: 'center' }}>
+                      <Typography variant="body2" color="text.secondary">
+                        No records match your current filters.
+                      </Typography>
+                    </Box>
+                  ) : (
+                    <Box
+                      sx={{
+                        height: rowVirtualizer.getTotalSize(),
+                        width: '100%',
+                        position: 'relative',
+                      }}
+                    >
+                      {virtualItems.map((virtualRow) => {
+                        const record = rows[virtualRow.index];
+                        return (
+                          <DataGridRow
+                            key={record.id}
+                            record={record}
+                            isSelected={selectedIds.has(record.id)}
+                            isHighlighted={
+                              highlightCritical && record.priority === 'CRITICAL'
+                            }
+                            offsetTop={virtualRow.start}
+                            height={virtualRow.size}
+                            onToggleSelect={handleToggleSelect}
+                          />
+                        );
+                      })}
+                    </Box>
+                  )}
+                </Box>
+              </Box>
+            </Box>
           </Card>
         </Profiler>
       )}

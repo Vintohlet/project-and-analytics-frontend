@@ -1,52 +1,79 @@
-import { Checkbox, Chip, Stack, TableCell, TableRow, Typography } from '@mui/material';
+import { memo } from 'react';
+import { Box, Checkbox, Chip, Stack, Typography } from '@mui/material';
 import { formatCurrency, formatDate } from '@/shared/lib/formatters';
 import { TaskPriorityChip, TaskStatusChip } from '@/shared/ui/StatusChips';
 import { perfTracker } from '../model/perfTracker';
 import type { ProcessedLedgerRecord } from '../model/types';
 
+export const GRID_COLUMNS =
+  '48px minmax(230px, 1.8fr) 92px 114px 92px 104px 92px 68px 106px';
+
 export interface DataGridRowProps {
   record: ProcessedLedgerRecord;
   isSelected: boolean;
-  highlightCritical: boolean;
+  isHighlighted: boolean;
+  offsetTop: number;
+  height: number;
   onToggleSelect: (id: string) => void;
 }
 
 /**
- * INITIAL (UNOPTIMIZED) ROW:
- * Deliberately NOT wrapped in React.memo — re-renders on every parent state update.
+ * OPTIMIZED VIRTUALIZED ROW:
+ * Wrapped in React.memo with stable primitive/callback props so unrelated parent
+ * updates trigger 0 row re-renders and only ~18 visible rows exist in the DOM.
  */
-export function DataGridRow({
+export const DataGridRow = memo(function DataGridRow({
   record,
   isSelected,
-  highlightCritical,
+  isHighlighted,
+  offsetTop,
+  height,
   onToggleSelect,
 }: DataGridRowProps) {
   perfTracker.recordRowRender();
 
-  const isHighlighted = highlightCritical && record.priority === 'CRITICAL';
-
   return (
-    <TableRow
-      hover
-      selected={isSelected}
+    <Box
+      role="row"
+      data-testid="virtual-row"
       sx={{
-        bgcolor: isHighlighted ? '#FEF2F2' : undefined,
-        '& td': { py: 0.9, px: 1.5 },
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        width: '100%',
+        height,
+        transform: `translateY(${offsetTop}px)`,
+        display: 'grid',
+        gridTemplateColumns: GRID_COLUMNS,
+        alignItems: 'center',
+        borderBottom: '1px solid',
+        borderColor: 'divider',
+        bgcolor: isSelected
+          ? '#EFF6FF'
+          : isHighlighted
+            ? '#FEF2F2'
+            : 'background.paper',
+        '&:hover': {
+          bgcolor: isSelected ? '#DBEAFE' : '#F8FAFC',
+        },
+        px: 0.5,
+        boxSizing: 'border-box',
       }}
     >
-      <TableCell padding="checkbox">
+      <Box sx={{ display: 'flex', justifyContent: 'center' }}>
         <Checkbox
           size="small"
           checked={isSelected}
           onChange={() => onToggleSelect(record.id)}
           slotProps={{ input: { 'aria-label': `Select ${record.title}` } }}
         />
-      </TableCell>
-      <TableCell sx={{ maxWidth: 280 }}>
+      </Box>
+
+      <Box sx={{ minWidth: 0, pr: 1.5 }}>
         <Typography variant="body2" sx={{ fontWeight: 600 }} noWrap>
           {record.title}
         </Typography>
-        <Stack direction="row" spacing={0.5} sx={{ mt: 0.25 }}>
+        <Stack direction="row" spacing={0.5} sx={{ mt: 0.2 }}>
           {record.tags.slice(0, 2).map((tag) => (
             <Chip
               key={tag}
@@ -61,32 +88,38 @@ export function DataGridRow({
             />
           ))}
         </Stack>
-      </TableCell>
-      <TableCell>
+      </Box>
+
+      <Box>
         <Chip
           label={record.project.code}
           size="small"
           variant="outlined"
           sx={{ fontWeight: 600, fontSize: '0.73rem' }}
         />
-      </TableCell>
-      <TableCell>
+      </Box>
+
+      <Box>
         <TaskStatusChip status={record.status} />
-      </TableCell>
-      <TableCell>
+      </Box>
+
+      <Box>
         <TaskPriorityChip priority={record.priority} />
-      </TableCell>
-      <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-        <Typography variant="body2" color="text.secondary">
+      </Box>
+
+      <Box sx={{ textAlign: 'right', pr: 1.5 }}>
+        <Typography variant="body2" color="text.secondary" noWrap>
           {record.loggedHours}h / {record.estimatedHours}h
         </Typography>
-      </TableCell>
-      <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+      </Box>
+
+      <Box sx={{ textAlign: 'right', pr: 1.5 }}>
+        <Typography variant="body2" sx={{ fontWeight: 600 }} noWrap>
           {formatCurrency(record.cost)}
         </Typography>
-      </TableCell>
-      <TableCell align="right">
+      </Box>
+
+      <Box sx={{ textAlign: 'right', pr: 1 }}>
         <Chip
           label={`${record.riskScore}`}
           size="small"
@@ -108,12 +141,13 @@ export function DataGridRow({
                   : '#15803D',
           }}
         />
-      </TableCell>
-      <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-        <Typography variant="caption" color="text.secondary">
+      </Box>
+
+      <Box sx={{ textAlign: 'right', pr: 1.5 }}>
+        <Typography variant="caption" color="text.secondary" noWrap>
           {formatDate(record.dueDate)}
         </Typography>
-      </TableCell>
-    </TableRow>
+      </Box>
+    </Box>
   );
-}
+});

@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import OpenInNewIcon from '@mui/icons-material/OpenInNew';
@@ -26,7 +27,7 @@ interface ProjectCardPresenterProps {
   onDelete: (project: ProjectItem) => void;
 }
 
-export function ProjectCardPresenter({
+export const ProjectCardPresenter = memo(function ProjectCardPresenter({
   project,
   onOpen,
   onEdit,
@@ -179,4 +180,4 @@ export function ProjectCardPresenter({
       </CardActions>
     </Card>
   );
-}
+});

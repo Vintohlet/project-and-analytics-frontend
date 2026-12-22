@@ -59,8 +59,8 @@ export function computeRecordMetrics(
   };
 }
 
-export function processLedgerDataset(
-  records: LedgerTaskRecord[],
+export function filterSortAndAggregate(
+  enrichedRecords: ProcessedLedgerRecord[],
   filters: {
     search: string;
     status: TaskStatus | '';
@@ -75,29 +75,27 @@ export function processLedgerDataset(
 } {
   const normalizedQuery = filters.search.trim().toLowerCase();
 
-  const processed = records
-    .map(computeRecordMetrics)
-    .filter((item) => {
-      if (filters.status && item.status !== filters.status) return false;
-      if (filters.priority && item.priority !== filters.priority) return false;
-      if (filters.projectCode && item.project.code !== filters.projectCode) {
-        return false;
-      }
-      if (normalizedQuery) {
-        const matchesTitle = item.title.toLowerCase().includes(normalizedQuery);
-        const matchesProject = item.project.code
-          .toLowerCase()
-          .includes(normalizedQuery);
-        const matchesTag = item.tags.some((t) =>
-          t.toLowerCase().includes(normalizedQuery),
-        );
-        if (!matchesTitle && !matchesProject && !matchesTag) return false;
-      }
-      return true;
-    });
+  const filtered = enrichedRecords.filter((item) => {
+    if (filters.status && item.status !== filters.status) return false;
+    if (filters.priority && item.priority !== filters.priority) return false;
+    if (filters.projectCode && item.project.code !== filters.projectCode) {
+      return false;
+    }
+    if (normalizedQuery) {
+      const matchesTitle = item.title.toLowerCase().includes(normalizedQuery);
+      const matchesProject = item.project.code
+        .toLowerCase()
+        .includes(normalizedQuery);
+      const matchesTag = item.tags.some((t) =>
+        t.toLowerCase().includes(normalizedQuery),
+      );
+      if (!matchesTitle && !matchesProject && !matchesTag) return false;
+    }
+    return true;
+  });
 
   const dir = filters.sortDirection === 'asc' ? 1 : -1;
-  processed.sort((a, b) => {
+  const sorted = [...filtered].sort((a, b) => {
     switch (filters.sortField) {
       case 'title':
         return a.title.localeCompare(b.title) * dir;
@@ -121,7 +119,7 @@ export function processLedgerDataset(
   let riskSum = 0;
   let highRiskCount = 0;
 
-  for (const row of processed) {
+  for (const row of sorted) {
     totalCost += row.cost;
     totalLoggedHours += row.loggedHours;
     riskSum += row.riskScore;
@@ -129,14 +127,31 @@ export function processLedgerDataset(
   }
 
   return {
-    rows: processed,
+    rows: sorted,
     summary: {
-      filteredCount: processed.length,
+      filteredCount: sorted.length,
       totalCost: Math.round(totalCost),
       totalLoggedHours: Number(totalLoggedHours.toFixed(1)),
       avgRiskScore:
-        processed.length > 0 ? Math.round(riskSum / processed.length) : 0,
+        sorted.length > 0 ? Math.round(riskSum / sorted.length) : 0,
       highRiskCount,
     },
   };
+}
+
+export function processLedgerDataset(
+  records: LedgerTaskRecord[],
+  filters: {
+    search: string;
+    status: TaskStatus | '';
+    priority: TaskPriority | '';
+    projectCode: string;
+    sortField: SortField;
+    sortDirection: SortDirection;
+  },
+): {
+  rows: ProcessedLedgerRecord[];
+  summary: LedgerSummaryMetrics;
+} {
+  return filterSortAndAggregate(records.map(computeRecordMetrics), filters);
 }

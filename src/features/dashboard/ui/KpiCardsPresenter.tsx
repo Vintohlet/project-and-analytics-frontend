@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import AttachMoneyIcon from '@mui/icons-material/AttachMoney';
 import FolderOutlinedIcon from '@mui/icons-material/FolderOutlined';
@@ -17,7 +18,9 @@ interface KpiCardsPresenterProps {
   summary: DashboardSummary;
 }
 
-export function KpiCardsPresenter({ summary }: KpiCardsPresenterProps) {
+export const KpiCardsPresenter = memo(function KpiCardsPresenter({
+  summary,
+}: KpiCardsPresenterProps) {
   const hoursUtilization =
     summary.totalEstimatedHours > 0
       ? Math.min(
@@ -149,4 +152,4 @@ export function KpiCardsPresenter({ summary }: KpiCardsPresenterProps) {
       })}
     </Box>
   );
-}
+});

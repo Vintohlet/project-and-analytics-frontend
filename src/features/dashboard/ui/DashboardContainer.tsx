@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import RefreshIcon from '@mui/icons-material/Refresh';
 import {
   Box,
@@ -19,12 +20,29 @@ import {
   useDashboardProjectOptionsQuery,
   useDashboardQuery,
 } from '../model/useDashboard';
-import { ActivityTimelineChartPresenter } from './ActivityTimelineChartPresenter';
-import { BudgetByProjectChartPresenter } from './BudgetByProjectChartPresenter';
 import { KpiCardsPresenter } from './KpiCardsPresenter';
 import { RecentTasksPresenter } from './RecentTasksPresenter';
-import { TasksByPriorityChartPresenter } from './TasksByPriorityChartPresenter';
-import { TasksByStatusChartPresenter } from './TasksByStatusChartPresenter';
+
+const ActivityTimelineChartPresenter = lazy(() =>
+  import('./ActivityTimelineChartPresenter').then((m) => ({
+    default: m.ActivityTimelineChartPresenter,
+  })),
+);
+const BudgetByProjectChartPresenter = lazy(() =>
+  import('./BudgetByProjectChartPresenter').then((m) => ({
+    default: m.BudgetByProjectChartPresenter,
+  })),
+);
+const TasksByPriorityChartPresenter = lazy(() =>
+  import('./TasksByPriorityChartPresenter').then((m) => ({
+    default: m.TasksByPriorityChartPresenter,
+  })),
+);
+const TasksByStatusChartPresenter = lazy(() =>
+  import('./TasksByStatusChartPresenter').then((m) => ({
+    default: m.TasksByStatusChartPresenter,
+  })),
+);
 
 function DashboardSkeleton() {
   return (
@@ -168,13 +186,17 @@ export function DashboardContainer() {
               gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 2fr) minmax(0, 1fr)' },
             }}
           >
-            <ActivityTimelineChartPresenter
-              data={dashboardQuery.data.activityTimeline}
-            />
-            <TasksByStatusChartPresenter
-              data={dashboardQuery.data.tasksByStatus}
-              totalTasks={dashboardQuery.data.summary.totalTasks}
-            />
+            <Suspense fallback={<Skeleton variant="rounded" height={370} sx={{ borderRadius: 3 }} />}>
+              <ActivityTimelineChartPresenter
+                data={dashboardQuery.data.activityTimeline}
+              />
+            </Suspense>
+            <Suspense fallback={<Skeleton variant="rounded" height={370} sx={{ borderRadius: 3 }} />}>
+              <TasksByStatusChartPresenter
+                data={dashboardQuery.data.tasksByStatus}
+                totalTasks={dashboardQuery.data.summary.totalTasks}
+              />
+            </Suspense>
           </Box>
 
           <Box
@@ -184,12 +206,16 @@ export function DashboardContainer() {
               gridTemplateColumns: { xs: '1fr', lg: 'minmax(0, 3fr) minmax(0, 2fr)' },
             }}
           >
-            <BudgetByProjectChartPresenter
-              data={dashboardQuery.data.budgetByProject}
-            />
-            <TasksByPriorityChartPresenter
-              data={dashboardQuery.data.tasksByPriority}
-            />
+            <Suspense fallback={<Skeleton variant="rounded" height={340} sx={{ borderRadius: 3 }} />}>
+              <BudgetByProjectChartPresenter
+                data={dashboardQuery.data.budgetByProject}
+              />
+            </Suspense>
+            <Suspense fallback={<Skeleton variant="rounded" height={340} sx={{ borderRadius: 3 }} />}>
+              <TasksByPriorityChartPresenter
+                data={dashboardQuery.data.tasksByPriority}
+              />
+            </Suspense>
           </Box>
 
           <RecentTasksPresenter

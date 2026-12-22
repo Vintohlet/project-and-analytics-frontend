@@ -14,6 +14,7 @@ It connects to the companion NestJS + PostgreSQL REST API (`projects-and-analyti
 | **Dashboard & Analytics** | `/dashboard` | 4 KPI cards, 4 interactive Recharts visualizations (14-Day Activity Area Chart with Tasks/Hours toggle, Tasks by Status Donut Chart, Budget vs Spent Bar Chart, Tasks by Priority Bar Chart), Redux-backed project filter, Recent Tasks table |
 | **Projects Management** | `/projects`, `/projects/:id` | Debounced search, status filter, project cards with live budget/completion progress bars, create/edit modals, delete confirmation, project detail overview composed with project-scoped tasks |
 | **Tasks Management** | `/tasks` | Paginated 8-column task table, debounced search, project/status/priority filters, inline 1-click status updates with cross-module invalidation, create/edit/delete modals |
+| **Enterprise Data Grid (A2)** | `/data-grid`, `/performance-lab` | 2,500-record virtualized ledger (`@tanstack/react-virtual`), two-stage `useMemo`, `React.memo` + `useCallback`, live render telemetry bar, route & chart `React.lazy` code splitting |
 | **Notifications** | `/notifications` | REST-backed notification feed, All / Unread filter, single & bulk mark-as-read, delete, live unread badge synced in Header & Sidebar |
 | **Profile & Settings** | `/profile` | Account overview card, profile editing with avatar URL + clickable presets + automatic initials fallback, Workspace Preferences (`Compact Table Mode` synced via Redux, Email Notifications, Language), Password change with validation |
 
@@ -117,3 +118,19 @@ The application will be available at **`http://localhost:5173`**.
 | `npm run lint` | Run ESLint across the codebase |
 | `npm run format` | Format `src/**/*.{ts,tsx,css}` with Prettier |
 | `npm run preview` | Preview the production build locally |
+
+---
+
+## Assignment 2 — Performance Profiling Branches
+
+Both initial and optimized versions are preserved in Git for direct side-by-side comparison:
+
+- **`a2-initial`**: Unoptimized 2,500-row Data Grid (no virtualization, no `React.memo` / `useMemo` / `useCallback`, monolithic `1,293 kB` initial bundle).
+- **`a2-optimized` / `main`**: Optimized version (`@tanstack/react-virtual`, `React.memo`, two-stage `useMemo`, `useCallback`, `React.lazy` + `Suspense`, Vite Rolldown vendor splitting).
+
+To reproduce production Lighthouse benchmarks:
+```bash
+npm run build
+npm run preview -- --port 4173
+# Open http://localhost:4173/performance-lab (or run Lighthouse against it)
+```
